@@ -128,17 +128,19 @@ export default function Home() {
             </Button>
 
             <Button
-              disabled
+              asChild
               variant="outline"
               className="h-14 justify-start gap-3 text-left bg-transparent"
             >
-              <Monitor className="h-5 w-5 text-emerald-600" />
-              <div>
-                <div className="font-medium">Manage Sessions</div>
-                <div className="text-sm text-muted-foreground">
-                  List active sessions across devices, revoke any of them
+              <Link href="/sessions">
+                <Monitor className="h-5 w-5 text-emerald-600" />
+                <div>
+                  <div className="font-medium">Manage Sessions</div>
+                  <div className="text-sm text-muted-foreground">
+                    List active sessions across devices, revoke any of them
+                  </div>
                 </div>
-              </div>
+              </Link>
             </Button>
 
           </div>

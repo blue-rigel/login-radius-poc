@@ -79,3 +79,51 @@ export async function getProfileByAccessToken(accessToken: string) {
 
   return data;
 }
+
+export type ActiveSession = {
+  AccessToken: string;
+  Browser: string;
+  Device: string;
+  Os: string;
+  DeviceType: string;
+  City: string;
+  Country: string;
+  Ip: string;
+  LoginDate: string;
+};
+
+export async function getActiveSessions(
+  accessToken: string,
+): Promise<ActiveSession[]> {
+  const apiKey = getLoginRadiusApiKey();
+  const apiSecret = getLoginRadiusApiSecret();
+
+  const url = `${AUTH_API_HOST}/api/v2/access_token/activesession?key=${encodeURIComponent(
+    apiKey,
+  )}&secret=${encodeURIComponent(apiSecret)}&token=${encodeURIComponent(accessToken)}`;
+
+  const response = await fetch(url, { method: "GET" });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to load active sessions");
+  }
+
+  return (data?.data as ActiveSession[]) ?? [];
+}
+
+export async function invalidateAccessToken(accessToken: string) {
+  const apiKey = getLoginRadiusApiKey();
+  const url = `${AUTH_API_HOST}/identity/v2/auth/access_token/invalidate?apikey=${encodeURIComponent(
+    apiKey,
+  )}&access_token=${encodeURIComponent(accessToken)}`;
+
+  const response = await fetch(url, { method: "GET" });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to revoke session");
+  }
+
+  return data;
+}
