@@ -77,10 +77,76 @@ and may be stale.
 | Get active sessions | GET | `/api/v2/access_token/activesession` | query: `key` (apikey), `secret` (apisecret), `token` (access token) — note: base path is `api/v2`, **not** `identity/v2`, and requires the API **secret** server-side |
 | Invalidate access token | GET | `/identity/v2/auth/access_token/invalidate` | query: `apikey`, `access_token` — confirmed `GET`, not `PUT`, across every SDK checked |
 | Direct social provider login (e.g. Google) | GET (popup window target, NOT a plain browser redirect) | `https://<app-name>.hub.loginradius.com/RequestHandlor.aspx` | query: `apikey`, `provider` (e.g. `google`), `callback` (our callback URL — required by the endpoint but **not actually used to redirect**, see below), `is_access_token=true` — not a `identity/v2`/`api/v2` REST call, a hosted redirect target. Must be opened via `window.open(url, "childWindow", "menubar=1,resizable=1,width=450,height=450,scrollbars=1")` from a real user gesture — a plain top-level navigation (server 302 or `window.location.href =`) leaves `window.opener` null and crashes on LoginRadius's own `socialauth/validate.sauth` page (`Cannot read properties of null (reading 'postMessage')`), confirmed by direct testing. Tried and confirmed **not** to fix it: adding `same_window=1` (used by mobile WebView SDKs, does not change this page's behavior for a desktop browser). LoginRadius performs the entire Google OAuth handshake itself (per social provider config in its dashboard) and, on success, `validate.sauth` calls `window.opener.postMessage(...)` with the access token — the parent page must listen for a `message` event (origin containing `hub.loginradius.com`) to receive it. The exact `event.data` shape is unconfirmed by any current SDK for this specific endpoint (docs_archived shows a raw token string for a similar flow; a separate iframe-SDK sample shows a JSON-wrapped `{data: {status, data, action}}` shape) — [app/page.tsx](app/page.tsx)'s `extractGoogleToken` handles both defensively and logs the raw payload to the browser console for verification. |
+| Get MFA settings / start TOTP enrollment (returns QR code + manual key) by access token | GET | `/identity/v2/auth/account/2fa` | query: `apiKey`, `access_token` — response includes `QRCode`, `ManualEntryCode`, `IsGoogleAuthenticatorVerified`, `IsOTPAuthenticatorVerified` among other MFA method fields. Confirmed via Node.js and Python SDKs (`mfaConfigureByAccessToken` / `mfa_configure_by_access_token`, under the `advanced`/MFA API category — LoginRadius calls this family "2FA" and "MFA" interchangeably in code, there is no separate newer "MFA" path). |
+| Verify TOTP authenticator code to confirm enrollment by access token | PUT | `/identity/v2/auth/account/2fa/verification/authenticatorcode` | query: `apiKey`, `access_token`; body: `{ authenticatorCode }` (camelCase per Node SDK sample; PascalCase `AuthenticatorCode` per .NET/Java model classes — same field, casing varies by SDK language, not by environment). Confirmed via Node.js/Python SDKs (`mfaVerifyAuthenticatorCode` / `mfa_verify_authenticator_code`) and cross-checked against the .NET SDK's `MultiFactorAuthModelByAuthenticatorCode` request model. Do not confuse with the sibling **login-challenge** endpoint `identity/v2/auth/login/2fa/verification/authenticatorcode`, which uses `secondfactorauthenticationtoken` instead of `access_token` and is for step-up/login-time MFA, not enrollment. |
+| Remove/reset TOTP authenticator by access token | DELETE | `/identity/v2/auth/account/2fa/authenticator` | query: `apiKey`, `access_token`; body: `{ authenticator: true }` — response: `{ IsDeleted: true }`. Confirmed via Node.js/Python SDKs (`mfaResetAuthenticatorByToken` / `mfa_reset_authenticator_by_token`). |
+
+| Complete login for a TOTP-enrolled account (2FA challenge) | PUT | `/identity/v2/auth/login/2fa/verification/authenticatorcode` | query: `apiKey`, `secondfactorauthenticationtoken` (all-lowercase — this exact casing, as a **query param**; the same value arrives from the login response as `SecondFactorAuthenticationToken`, PascalCase, inside a JSON body — same value, different casing depending on context); body: `{ AuthenticatorCode }`. On success returns a real `access_token` (not the placeholder). Confirmed via Node.js/Python/PHP/.NET/Java SDKs. Do not confuse with `identity/v2/auth/account/2fa/verification/authenticatorcode` (by-`access_token`, TOTP **enrollment** confirmation, not login). |
 
 See [lib/loginradius.ts](lib/loginradius.ts) for the implementations
 (`getSott`, `loginRadiusRequest`, `getProfileByAccessToken`, `getActiveSessions`,
-`invalidateAccessToken`, `buildSocialLoginUrl`).
+`invalidateAccessToken`, `buildSocialLoginUrl`, `getMfaSettings`,
+`verifyTotpAuthenticatorCode`, `resetTotpAuthenticator`, `verifyLoginTotpCode`).
+
+### Login-time 2FA challenge (important gotcha)
+
+Once an account has TOTP enrolled (via the MFA enrollment flow below) and the LoginRadius
+app has MFA enforcement set to **Optional or Mandatory** in the dashboard, `POST
+identity/v2/auth/login` **stops returning a plain `access_token`** on success. Instead the
+response looks like:
+
+```json
+{
+  "SecondFactorAuthentication": {
+    "SecondFactorAuthenticationToken": "...",
+    "QRCode": "...", "ManualEntryCode": "...", "IsGoogleAuthenticatorVerified": true, ...
+  },
+  "access_token": "00000000-0000-0000-0000-000000000000",
+  "expires_in": "0001-01-01T00:00:00"
+}
+```
+
+`access_token` is present but is an **all-zero placeholder GUID** — checking for the mere
+presence of the key is not enough to confirm login succeeded.
+[app/api/auth/login/route.ts](app/api/auth/login/route.ts) checks for
+`data.SecondFactorAuthentication?.SecondFactorAuthenticationToken` first and returns
+`{ secondFactorRequired: true, secondFactorAuthenticationToken }` instead of setting the
+auth cookie in that case. [app/auth/email/EmailAuthForm.tsx](app/auth/email/EmailAuthForm.tsx)
+then shows a code-entry step that posts to
+[app/api/auth/login/2fa/route.ts](app/api/auth/login/2fa/route.ts) (→
+`verifyLoginTotpCode`), which completes the login and sets the real access token as the
+cookie. **This login-time 2FA UI must exist for any account that completes TOTP enrollment
+below** — without it, enrolled accounts get an unusable cookie and are stuck bouncing back
+to the login page (this exact regression happened once already).
+
+### Linked social accounts (no dedicated "list" endpoint)
+
+There is **no standalone "Get Linked Accounts" endpoint** in any currently-maintained
+LoginRadius SDK — the old `GET identity/v2/auth/socialidentity` ("get social identity") was
+removed from every actively-maintained SDK (Node, .NET, Python, HTML5, Ruby-on-Rails, Java)
+in SDK v10.0.0, per their CHANGELOGs, and survives only in the deprecated ColdFusion SDK.
+Instead, which social providers are linked to an account comes back embedded in the existing
+**Get Profile By Access Token** response (`GET /identity/v2/auth/account`, already used by
+`getProfileByAccessToken`) as a `ProfileSocial` array (`Provider`, `ProviderId`, etc.) — read
+that field rather than adding a new call. [app/profile/page.tsx](app/profile/page.tsx) does
+this to render "Linked social accounts."
+
+If unlink support is ever added: `DELETE /identity/v2/auth/socialidentity` (query: `apikey`,
+`access_token`; body: `provider`, `providerId`) is confirmed real across Python, Node, PHP,
+.NET, Java, Go, iOS, React Native, and HTML5 SDKs — not currently implemented in this codebase.
+
+## MFA (TOTP) enrollment
+
+[app/profile/security/page.tsx](app/profile/security/page.tsx) and
+[app/profile/security/TotpEnrollment.tsx](app/profile/security/TotpEnrollment.tsx) implement
+TOTP authenticator-app enrollment: fetch current MFA status/QR code
+(`GET /api/auth/mfa/totp` → `getMfaSettings`), show the QR code and manual entry key when not
+yet enrolled, let the user submit the 6-digit code from their app
+(`POST /api/auth/mfa/totp/verify` → `verifyTotpAuthenticatorCode`), and let an enrolled user
+remove the authenticator (`POST /api/auth/mfa/totp/reset` → `resetTotpAuthenticator`). This is
+enrollment/management only — it does not implement the login-time MFA challenge (a distinct
+sibling endpoint family, see table above), so logging in with email/password still does not
+prompt for a TOTP code even after enrollment.
 
 ### Endpoints confirmed NOT to exist (don't reintroduce these)
 

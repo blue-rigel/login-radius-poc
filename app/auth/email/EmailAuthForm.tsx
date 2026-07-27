@@ -28,6 +28,8 @@ export default function EmailAuthForm() {
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [secondFactorToken, setSecondFactorToken] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +56,11 @@ export default function EmailAuthForm() {
         return;
       }
 
+      if (mode === "login" && data?.secondFactorRequired) {
+        setSecondFactorToken(data.secondFactorAuthenticationToken);
+        return;
+      }
+
       if (mode === "login") {
         router.push("/profile");
         return;
@@ -70,10 +77,103 @@ export default function EmailAuthForm() {
     }
   };
 
+  const handleVerifySecondFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const response = await fetch("/api/auth/login/2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          secondFactorAuthenticationToken: secondFactorToken,
+          authenticatorCode: totpCode,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setFeedback({ type: "error", message: data?.message || "Invalid code." });
+        return;
+      }
+
+      router.push("/profile");
+    } catch {
+      setFeedback({ type: "error", message: "Network error. Please try again." });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const switchMode = (nextMode: Mode) => {
     setMode(nextMode);
     setFeedback(null);
+    setSecondFactorToken(null);
+    setTotpCode("");
   };
+
+  if (secondFactorToken) {
+    return (
+      <section className="flex justify-center">
+        <Card className="w-full max-w-md mt-16">
+          <CardHeader>
+            <h1 className="text-2xl font-bold text-foreground">
+              Two-factor verification
+            </h1>
+            <p className="text-muted-foreground text-sm">
+              Enter the 6-digit code from your authenticator app
+            </p>
+          </CardHeader>
+
+          <form onSubmit={handleVerifySecondFactor}>
+            <CardContent className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="totp-code">Authenticator code</Label>
+                <Input
+                  id="totp-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456"
+                />
+              </div>
+
+              {feedback && (
+                <p
+                  className={`text-sm ${
+                    feedback.type === "error" ? "text-destructive" : "text-emerald-600"
+                  }`}
+                >
+                  {feedback.message}
+                </p>
+              )}
+            </CardContent>
+
+            <CardFooter className="flex-col gap-3 pt-6">
+              <Button type="submit" className="w-full" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                Verify
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => switchMode("login")}
+              >
+                Back to login
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      </section>
+    );
+  }
 
   return (
     <section className="flex justify-center">

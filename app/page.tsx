@@ -199,17 +199,19 @@ export default function Home() {
             </Button>
 
             <Button
-              disabled
+              asChild
               variant="outline"
               className="h-14 justify-start gap-3 text-left bg-transparent"
             >
-              <ShieldCheck className="h-5 w-5 text-purple-600" />
-              <div>
-                <div className="font-medium">Account Settings (MFA)</div>
-                <div className="text-sm text-muted-foreground">
-                  Enroll TOTP and Passkey/WebAuthn, manage profile
+              <Link href="/profile">
+                <ShieldCheck className="h-5 w-5 text-purple-600" />
+                <div>
+                  <div className="font-medium">Profile & Security (MFA)</div>
+                  <div className="text-sm text-muted-foreground">
+                    View profile, linked accounts, and enroll TOTP
+                  </div>
                 </div>
-              </div>
+              </Link>
             </Button>
 
             <Button

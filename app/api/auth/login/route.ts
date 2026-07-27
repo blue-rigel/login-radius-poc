@@ -27,6 +27,21 @@ export async function POST(request: Request) {
       );
     }
 
+    if (data?.SecondFactorAuthentication?.SecondFactorAuthenticationToken) {
+      return NextResponse.json({
+        secondFactorRequired: true,
+        secondFactorAuthenticationToken:
+          data.SecondFactorAuthentication.SecondFactorAuthenticationToken,
+      });
+    }
+
+    if (!data?.access_token) {
+      return NextResponse.json(
+        { message: "Login failed." },
+        { status: 500 },
+      );
+    }
+
     const response = NextResponse.json({ ok: true });
     response.cookies.set(AUTH_COOKIE_NAME, data.access_token, {
       httpOnly: true,

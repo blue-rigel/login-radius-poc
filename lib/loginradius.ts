@@ -139,3 +139,102 @@ export async function invalidateAccessToken(accessToken: string) {
 
   return data;
 }
+
+export type MfaSettings = {
+  QRCode?: string;
+  ManualEntryCode?: string;
+  IsGoogleAuthenticatorVerified?: boolean;
+  IsOTPAuthenticatorVerified?: boolean;
+};
+
+export async function getMfaSettings(accessToken: string): Promise<MfaSettings> {
+  const apiKey = getLoginRadiusApiKey();
+  const url = `${AUTH_API_HOST}/identity/v2/auth/account/2fa?apiKey=${encodeURIComponent(
+    apiKey,
+  )}&access_token=${encodeURIComponent(accessToken)}`;
+
+  const response = await fetch(url, { method: "GET" });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to load MFA settings");
+  }
+
+  return data as MfaSettings;
+}
+
+export async function verifyTotpAuthenticatorCode(
+  accessToken: string,
+  authenticatorCode: string,
+) {
+  const apiKey = getLoginRadiusApiKey();
+  const url = `${AUTH_API_HOST}/identity/v2/auth/account/2fa/verification/authenticatorcode?apiKey=${encodeURIComponent(
+    apiKey,
+  )}&access_token=${encodeURIComponent(accessToken)}`;
+
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ authenticatorCode }),
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to verify authenticator code");
+  }
+
+  return data;
+}
+
+export type SecondFactorAuthentication = {
+  SecondFactorAuthenticationToken: string;
+  QRCode?: string;
+  ManualEntryCode?: string;
+  IsGoogleAuthenticatorVerified?: boolean;
+  IsOTPAuthenticatorVerified?: boolean;
+};
+
+export async function verifyLoginTotpCode(
+  secondFactorAuthenticationToken: string,
+  authenticatorCode: string,
+) {
+  const apiKey = getLoginRadiusApiKey();
+  const url = `${AUTH_API_HOST}/identity/v2/auth/login/2fa/verification/authenticatorcode?apiKey=${encodeURIComponent(
+    apiKey,
+  )}&secondfactorauthenticationtoken=${encodeURIComponent(
+    secondFactorAuthenticationToken,
+  )}`;
+
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ AuthenticatorCode: authenticatorCode }),
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to verify authenticator code");
+  }
+
+  return data;
+}
+
+export async function resetTotpAuthenticator(accessToken: string) {
+  const apiKey = getLoginRadiusApiKey();
+  const url = `${AUTH_API_HOST}/identity/v2/auth/account/2fa/authenticator?apiKey=${encodeURIComponent(
+    apiKey,
+  )}&access_token=${encodeURIComponent(accessToken)}`;
+
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ authenticator: true }),
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data?.Description || "Failed to remove authenticator");
+  }
+
+  return data;
+}
