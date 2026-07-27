@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,7 +11,114 @@ import {
 } from "@/components/ui/card";
 import { Globe, Lock, Mail, Monitor, ShieldCheck, Trash2, Users, Network } from "lucide-react";
 
+function extractGoogleToken(data: unknown): string | null {
+  if (typeof data === "string") {
+    try {
+      const parsed = JSON.parse(data);
+      return extractGoogleToken(parsed);
+    } catch {
+      return data;
+    }
+  }
+
+  if (data && typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.access_token === "string") return obj.access_token;
+    if (typeof obj.Access_Token === "string") return obj.Access_Token;
+    if (typeof obj.token === "string") return obj.token;
+    if (obj.data && typeof obj.data === "object") {
+      return extractGoogleToken((obj.data as Record<string, unknown>).data ?? obj.data);
+    }
+  }
+
+  return null;
+}
+
 export default function Home() {
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get("error");
+    if (error) {
+      setAuthError(error);
+      window.history.replaceState(null, "", "/");
+    }
+  }, []);
+
+  const handleGoogleLogin = async () => {
+    setAuthError(null);
+    setIsGoogleSigningIn(true);
+
+    const popup = window.open(
+      "",
+      "childWindow",
+      "menubar=1,resizable=1,width=450,height=450,scrollbars=1",
+    );
+
+    if (!popup) {
+      setAuthError("Popup blocked. Please allow popups and try again.");
+      setIsGoogleSigningIn(false);
+      return;
+    }
+
+    try {
+      const startResponse = await fetch("/api/auth/google/start");
+      const { url } = await startResponse.json();
+      popup.location.href = url;
+
+      await new Promise<void>((resolve) => {
+        const handleMessage = async (event: MessageEvent) => {
+          if (!event.origin.includes("hub.loginradius.com")) return;
+
+          const token = extractGoogleToken(event.data);
+          if (!token) return;
+
+          window.clearInterval(closeCheckInterval);
+          window.removeEventListener("message", handleMessage);
+          popup.close();
+
+          try {
+            const response = await fetch("/api/auth/google/callback", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token }),
+            });
+
+            if (!response.ok) {
+              const data = await response.json().catch(() => ({}));
+              setAuthError(data?.message || "Google sign-in failed.");
+              setIsGoogleSigningIn(false);
+              resolve();
+              return;
+            }
+
+            window.location.href = "/profile";
+          } catch {
+            setAuthError("Network error completing Google sign-in.");
+            setIsGoogleSigningIn(false);
+            resolve();
+          }
+        };
+
+        const closeCheckInterval = window.setInterval(() => {
+          if (popup.closed) {
+            window.clearInterval(closeCheckInterval);
+            window.removeEventListener("message", handleMessage);
+            setIsGoogleSigningIn(false);
+            resolve();
+          }
+        }, 500);
+
+        window.addEventListener("message", handleMessage);
+      });
+    } catch {
+      setAuthError("Failed to start Google sign-in.");
+      setIsGoogleSigningIn(false);
+    }
+  };
+
   const clearSiteData = () => {
     if (!confirm("Clear all cookies, local storage, and session storage for this site?")) {
       return;
@@ -38,6 +146,10 @@ export default function Home() {
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {authError && (
+            <p className="text-sm text-destructive text-center">{authError}</p>
+          )}
+
           <div className="grid gap-4 md:grid-cols-1">
             <Button
               asChild
@@ -72,15 +184,16 @@ export default function Home() {
             </Button>
 
             <Button
-              disabled
               variant="outline"
               className="h-14 justify-start gap-3 text-left bg-transparent"
+              disabled={isGoogleSigningIn}
+              onClick={handleGoogleLogin}
             >
               <Globe className="h-5 w-5 text-red-600" />
               <div>
                 <div className="font-medium">Continue with Google</div>
                 <div className="text-sm text-muted-foreground">
-                  Social sign-in
+                  Social sign-in via LoginRadius
                 </div>
               </div>
             </Button>

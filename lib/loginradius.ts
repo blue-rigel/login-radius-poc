@@ -18,6 +18,18 @@ export function getLoginRadiusApiSecret(): string {
   return requireEnv("NEXT_LOGIN_RADIUS_API_SECRET");
 }
 
+const HOSTED_PAGE_HOST = "https://evaluation-poc.hub.loginradius.com";
+
+export function buildSocialLoginUrl(provider: string, callbackUrl: string): string {
+  const apiKey = getLoginRadiusApiKey();
+  const url = new URL(`${HOSTED_PAGE_HOST}/RequestHandlor.aspx`);
+  url.searchParams.set("apikey", apiKey);
+  url.searchParams.set("provider", provider);
+  url.searchParams.set("callback", callbackUrl);
+  url.searchParams.set("is_access_token", "true");
+  return url.toString();
+}
+
 export async function getSott(): Promise<string> {
   const apiKey = getLoginRadiusApiKey();
   const apiSecret = getLoginRadiusApiSecret();

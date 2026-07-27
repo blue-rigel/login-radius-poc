@@ -76,10 +76,11 @@ and may be stale.
 | Get profile by access token | GET | `/identity/v2/auth/account` | query: `apikey`; header: `Authorization: Bearer <token>` |
 | Get active sessions | GET | `/api/v2/access_token/activesession` | query: `key` (apikey), `secret` (apisecret), `token` (access token) — note: base path is `api/v2`, **not** `identity/v2`, and requires the API **secret** server-side |
 | Invalidate access token | GET | `/identity/v2/auth/access_token/invalidate` | query: `apikey`, `access_token` — confirmed `GET`, not `PUT`, across every SDK checked |
+| Direct social provider login (e.g. Google) | GET (popup window target, NOT a plain browser redirect) | `https://<app-name>.hub.loginradius.com/RequestHandlor.aspx` | query: `apikey`, `provider` (e.g. `google`), `callback` (our callback URL — required by the endpoint but **not actually used to redirect**, see below), `is_access_token=true` — not a `identity/v2`/`api/v2` REST call, a hosted redirect target. Must be opened via `window.open(url, "childWindow", "menubar=1,resizable=1,width=450,height=450,scrollbars=1")` from a real user gesture — a plain top-level navigation (server 302 or `window.location.href =`) leaves `window.opener` null and crashes on LoginRadius's own `socialauth/validate.sauth` page (`Cannot read properties of null (reading 'postMessage')`), confirmed by direct testing. Tried and confirmed **not** to fix it: adding `same_window=1` (used by mobile WebView SDKs, does not change this page's behavior for a desktop browser). LoginRadius performs the entire Google OAuth handshake itself (per social provider config in its dashboard) and, on success, `validate.sauth` calls `window.opener.postMessage(...)` with the access token — the parent page must listen for a `message` event (origin containing `hub.loginradius.com`) to receive it. The exact `event.data` shape is unconfirmed by any current SDK for this specific endpoint (docs_archived shows a raw token string for a similar flow; a separate iframe-SDK sample shows a JSON-wrapped `{data: {status, data, action}}` shape) — [app/page.tsx](app/page.tsx)'s `extractGoogleToken` handles both defensively and logs the raw payload to the browser console for verification. |
 
 See [lib/loginradius.ts](lib/loginradius.ts) for the implementations
 (`getSott`, `loginRadiusRequest`, `getProfileByAccessToken`, `getActiveSessions`,
-`invalidateAccessToken`).
+`invalidateAccessToken`, `buildSocialLoginUrl`).
 
 ### Endpoints confirmed NOT to exist (don't reintroduce these)
 
@@ -99,3 +100,36 @@ listing/revocation using `getActiveSessions` (lists all active sessions, each wi
 the caller's own active sessions server-side before invalidating a token, so a client can
 only revoke a session that's actually theirs — never pass a client-supplied token straight
 to `invalidateAccessToken` without that ownership check.
+
+## Google (social) login
+
+This has to be a **popup + `postMessage`** flow, not a plain redirect — see the endpoint note
+above. Concretely:
+
+1. [app/page.tsx](app/page.tsx)'s `handleGoogleLogin` opens a blank named popup
+   (`window.open("", "childWindow", ...)`) synchronously on click (required so browsers don't
+   block it as an unsolicited popup), then fetches
+   [app/api/auth/google/start/route.ts](app/api/auth/google/start/route.ts) — a server route
+   that builds the `RequestHandlor.aspx` URL via `buildSocialLoginUrl("google", callbackUrl)`
+   in [lib/loginradius.ts](lib/loginradius.ts) (needs the API key, which stays server-side,
+   hence the extra round trip instead of building the URL client-side) — and navigates the
+   already-open popup to that URL (`popup.location.href = url`).
+2. The popup takes the user through Google's consent screen directly (LoginRadius owns the
+   registered Google client ID/secret; this app never talks to Google or holds Google
+   credentials), then LoginRadius's `validate.sauth` page posts the result back via
+   `window.opener.postMessage(...)`.
+3. `handleGoogleLogin`'s `message` listener (origin check: contains `hub.loginradius.com`)
+   receives the payload, extracts a token via `extractGoogleToken` (handles a few shapes
+   defensively, since the exact `event.data` shape isn't SDK-confirmed for this endpoint —
+   this end-to-end flow has been confirmed working by live testing, but if it ever needs
+   debugging again, temporarily add a `console.log(event.data)` in the `message` handler in
+   [app/page.tsx](app/page.tsx) to see the real payload), closes the popup, and POSTs the
+   token to [app/api/auth/google/callback/route.ts](app/api/auth/google/callback/route.ts).
+4. That route validates the token via `getProfileByAccessToken` and, on success, sets it as
+   the `lr_access_token` cookie — same session model as the email/password flow, since this
+   is a normal LoginRadius access token, not an intermediate code.
+
+This is distinct from LoginRadius's "Native Social Login" (`api/v2/access_token/google`),
+which requires the app to obtain a Google access token directly from Google client-side and
+POST it to LoginRadius for exchange. That pattern was deliberately **not** used here — the
+app is meant to talk to LoginRadius only, never to Google.
