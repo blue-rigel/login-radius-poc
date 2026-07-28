@@ -30,6 +30,13 @@ export function buildSocialLoginUrl(provider: string, callbackUrl: string): stri
   return url.toString();
 }
 
+export function buildHostedAuthUrl(returnUrl: string): string {
+  const url = new URL(`${HOSTED_PAGE_HOST}/auth.aspx`);
+  url.searchParams.set("action", "login");
+  url.searchParams.set("return_url", returnUrl);
+  return url.toString();
+}
+
 export async function getSott(): Promise<string> {
   const apiKey = getLoginRadiusApiKey();
   const apiSecret = getLoginRadiusApiSecret();

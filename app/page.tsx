@@ -231,17 +231,19 @@ export default function Home() {
             </Button>
 
             <Button
-              disabled
+              asChild
               variant="outline"
               className="h-14 justify-start gap-3 text-left bg-transparent"
             >
-              <Network className="h-5 w-5 text-cyan-600" />
-              <div>
-                <div className="font-medium">SSO Demo</div>
-                <div className="text-sm text-muted-foreground">
-                  Log in existing session on IDP
+              <Link href="/api/auth/sso/start">
+                <Network className="h-5 w-5 text-cyan-600" />
+                <div>
+                  <div className="font-medium">SSO Demo</div>
+                  <div className="text-sm text-muted-foreground">
+                    Log in existing session on IDP
+                  </div>
                 </div>
-              </div>
+              </Link>
             </Button>
 
             <Button
