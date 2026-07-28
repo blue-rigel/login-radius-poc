@@ -35,16 +35,18 @@ function extractGoogleToken(data: unknown): string | null {
 }
 
 export default function Home() {
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("error");
+  });
   const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const error = params.get("error");
-    if (error) {
-      setAuthError(error);
+    if (authError) {
       window.history.replaceState(null, "", "/");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleGoogleLogin = async () => {
@@ -235,9 +237,9 @@ export default function Home() {
             >
               <Network className="h-5 w-5 text-cyan-600" />
               <div>
-                <div className="font-medium">SSO Demo (App A / App B)</div>
+                <div className="font-medium">SSO Demo</div>
                 <div className="text-sm text-muted-foreground">
-                  Log in once, both apps share the same session cookie
+                  Log in existing session on IDP
                 </div>
               </div>
             </Button>
