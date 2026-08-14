@@ -217,20 +217,6 @@ export default function Home() {
             </Button>
 
             <Button
-              disabled
-              variant="outline"
-              className="h-14 justify-start gap-3 text-left bg-transparent"
-            >
-              <Lock className="h-5 w-5 text-rose-600" />
-              <div>
-                <div className="font-medium">Step-up Auth Demo</div>
-                <div className="text-sm text-muted-foreground">
-                  AAL2-gated route with live assessment panel
-                </div>
-              </div>
-            </Button>
-
-            <Button
               asChild
               variant="outline"
               className="h-14 justify-start gap-3 text-left bg-transparent"
